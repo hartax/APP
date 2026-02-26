@@ -1,5 +1,11 @@
 const API_URL = process.env.EXPO_PUBLIC_BACKEND_URL;
 
+export interface CustomField {
+  id: string;
+  name: string;
+  value: string;
+}
+
 export interface Photo {
   id: string;
   base64: string;
@@ -16,6 +22,12 @@ export interface Site {
   code_postal?: string;
   pays: string;
   etat_baie: string;
+  // New contextual fields
+  code_correspondant?: string;
+  donnees_telephonie?: string;
+  centre_cout?: string;
+  // Dynamic custom fields
+  custom_fields: CustomField[];
   notes?: string;
   photos: Photo[];
   derniere_visite?: string;
@@ -31,6 +43,9 @@ export interface SiteCreate {
   code_postal?: string;
   pays?: string;
   etat_baie?: string;
+  code_correspondant?: string;
+  donnees_telephonie?: string;
+  centre_cout?: string;
   notes?: string;
 }
 
@@ -42,6 +57,9 @@ export interface SiteUpdate {
   code_postal?: string;
   pays?: string;
   etat_baie?: string;
+  code_correspondant?: string;
+  donnees_telephonie?: string;
+  centre_cout?: string;
   notes?: string;
 }
 
@@ -114,5 +132,33 @@ export const sitesApi = {
       method: 'DELETE',
     });
     if (!response.ok) throw new Error('Failed to delete photo');
+  },
+
+  // Custom Fields
+  async addCustomField(siteId: string, name: string, value: string): Promise<Site> {
+    const response = await fetch(`${API_URL}/api/sites/${siteId}/custom-fields`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, value }),
+    });
+    if (!response.ok) throw new Error('Failed to add custom field');
+    return response.json();
+  },
+
+  async updateCustomField(siteId: string, fieldId: string, name?: string, value?: string): Promise<Site> {
+    const response = await fetch(`${API_URL}/api/sites/${siteId}/custom-fields/${fieldId}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, value }),
+    });
+    if (!response.ok) throw new Error('Failed to update custom field');
+    return response.json();
+  },
+
+  async deleteCustomField(siteId: string, fieldId: string): Promise<void> {
+    const response = await fetch(`${API_URL}/api/sites/${siteId}/custom-fields/${fieldId}`, {
+      method: 'DELETE',
+    });
+    if (!response.ok) throw new Error('Failed to delete custom field');
   },
 };
