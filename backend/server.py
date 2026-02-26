@@ -1,4 +1,4 @@
-from fastapi import FastAPI, APIRouter
+from fastapi import FastAPI, APIRouter, HTTPException
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
@@ -6,10 +6,9 @@ import os
 import logging
 from pathlib import Path
 from pydantic import BaseModel, Field
-from typing import List
+from typing import List, Optional
 import uuid
 from datetime import datetime
-
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
@@ -25,8 +24,56 @@ app = FastAPI()
 # Create a router with the /api prefix
 api_router = APIRouter(prefix="/api")
 
+# Bay Status Options
+BAY_STATUS_OPTIONS = ["OK", "Bon", "Inconnu", "Mauvais état", "À refaire"]
 
 # Define Models
+class Photo(BaseModel):
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    base64: str
+    caption: Optional[str] = None
+    created_at: datetime = Field(default_factory=datetime.utcnow)
+
+class Site(BaseModel):
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    code_etablissement: str
+    enseigne: str
+    adresse: str
+    ville: Optional[str] = None
+    code_postal: Optional[str] = None
+    pays: str = "France"
+    etat_baie: str = "Inconnu"  # OK, Bon, Inconnu, Mauvais état, À refaire
+    notes: Optional[str] = None
+    photos: List[Photo] = []
+    derniere_visite: Optional[datetime] = None
+    created_at: datetime = Field(default_factory=datetime.utcnow)
+    updated_at: datetime = Field(default_factory=datetime.utcnow)
+
+class SiteCreate(BaseModel):
+    code_etablissement: str
+    enseigne: str
+    adresse: str
+    ville: Optional[str] = None
+    code_postal: Optional[str] = None
+    pays: str = "France"
+    etat_baie: str = "Inconnu"
+    notes: Optional[str] = None
+
+class SiteUpdate(BaseModel):
+    code_etablissement: Optional[str] = None
+    enseigne: Optional[str] = None
+    adresse: Optional[str] = None
+    ville: Optional[str] = None
+    code_postal: Optional[str] = None
+    pays: Optional[str] = None
+    etat_baie: Optional[str] = None
+    notes: Optional[str] = None
+    derniere_visite: Optional[datetime] = None
+
+class PhotoAdd(BaseModel):
+    base64: str
+    caption: Optional[str] = None
+
 class StatusCheck(BaseModel):
     id: str = Field(default_factory=lambda: str(uuid.uuid4()))
     client_name: str
@@ -35,16 +82,139 @@ class StatusCheck(BaseModel):
 class StatusCheckCreate(BaseModel):
     client_name: str
 
-# Add your routes to the router instead of directly to app
+# API Routes
 @api_router.get("/")
 async def root():
-    return {"message": "Hello World"}
+    return {"message": "Site Management API", "version": "1.0"}
 
+@api_router.get("/bay-status-options")
+async def get_bay_status_options():
+    """Get available bay status options"""
+    return {"options": BAY_STATUS_OPTIONS}
+
+# Sites CRUD
+@api_router.post("/sites", response_model=Site)
+async def create_site(site_input: SiteCreate):
+    """Create a new site"""
+    site_dict = site_input.model_dump()
+    site_obj = Site(**site_dict)
+    await db.sites.insert_one(site_obj.model_dump())
+    return site_obj
+
+@api_router.get("/sites", response_model=List[Site])
+async def get_sites():
+    """Get all sites"""
+    sites = await db.sites.find().sort("updated_at", -1).to_list(1000)
+    return [Site(**site) for site in sites]
+
+@api_router.get("/sites/{site_id}", response_model=Site)
+async def get_site(site_id: str):
+    """Get a specific site by ID"""
+    site = await db.sites.find_one({"id": site_id})
+    if not site:
+        raise HTTPException(status_code=404, detail="Site not found")
+    return Site(**site)
+
+@api_router.put("/sites/{site_id}", response_model=Site)
+async def update_site(site_id: str, site_update: SiteUpdate):
+    """Update a site"""
+    site = await db.sites.find_one({"id": site_id})
+    if not site:
+        raise HTTPException(status_code=404, detail="Site not found")
+    
+    update_data = {k: v for k, v in site_update.model_dump().items() if v is not None}
+    update_data["updated_at"] = datetime.utcnow()
+    
+    await db.sites.update_one({"id": site_id}, {"$set": update_data})
+    updated_site = await db.sites.find_one({"id": site_id})
+    return Site(**updated_site)
+
+@api_router.delete("/sites/{site_id}")
+async def delete_site(site_id: str):
+    """Delete a site"""
+    result = await db.sites.delete_one({"id": site_id})
+    if result.deleted_count == 0:
+        raise HTTPException(status_code=404, detail="Site not found")
+    return {"message": "Site deleted successfully"}
+
+# Photos
+@api_router.post("/sites/{site_id}/photos", response_model=Site)
+async def add_photo_to_site(site_id: str, photo_input: PhotoAdd):
+    """Add a photo to a site"""
+    site = await db.sites.find_one({"id": site_id})
+    if not site:
+        raise HTTPException(status_code=404, detail="Site not found")
+    
+    photo = Photo(base64=photo_input.base64, caption=photo_input.caption)
+    
+    await db.sites.update_one(
+        {"id": site_id},
+        {
+            "$push": {"photos": photo.model_dump()},
+            "$set": {"updated_at": datetime.utcnow()}
+        }
+    )
+    
+    updated_site = await db.sites.find_one({"id": site_id})
+    return Site(**updated_site)
+
+@api_router.delete("/sites/{site_id}/photos/{photo_id}")
+async def delete_photo_from_site(site_id: str, photo_id: str):
+    """Delete a photo from a site"""
+    site = await db.sites.find_one({"id": site_id})
+    if not site:
+        raise HTTPException(status_code=404, detail="Site not found")
+    
+    await db.sites.update_one(
+        {"id": site_id},
+        {
+            "$pull": {"photos": {"id": photo_id}},
+            "$set": {"updated_at": datetime.utcnow()}
+        }
+    )
+    
+    return {"message": "Photo deleted successfully"}
+
+# Mark site as visited
+@api_router.post("/sites/{site_id}/visit", response_model=Site)
+async def mark_site_visited(site_id: str):
+    """Mark a site as visited (update derniere_visite)"""
+    site = await db.sites.find_one({"id": site_id})
+    if not site:
+        raise HTTPException(status_code=404, detail="Site not found")
+    
+    await db.sites.update_one(
+        {"id": site_id},
+        {"$set": {
+            "derniere_visite": datetime.utcnow(),
+            "updated_at": datetime.utcnow()
+        }}
+    )
+    
+    updated_site = await db.sites.find_one({"id": site_id})
+    return Site(**updated_site)
+
+# Search sites
+@api_router.get("/sites/search/{query}", response_model=List[Site])
+async def search_sites(query: str):
+    """Search sites by code, enseigne, or address"""
+    search_filter = {
+        "$or": [
+            {"code_etablissement": {"$regex": query, "$options": "i"}},
+            {"enseigne": {"$regex": query, "$options": "i"}},
+            {"adresse": {"$regex": query, "$options": "i"}},
+            {"ville": {"$regex": query, "$options": "i"}}
+        ]
+    }
+    sites = await db.sites.find(search_filter).sort("updated_at", -1).to_list(100)
+    return [Site(**site) for site in sites]
+
+# Status check endpoints (kept from original)
 @api_router.post("/status", response_model=StatusCheck)
 async def create_status_check(input: StatusCheckCreate):
-    status_dict = input.dict()
+    status_dict = input.model_dump()
     status_obj = StatusCheck(**status_dict)
-    _ = await db.status_checks.insert_one(status_obj.dict())
+    await db.status_checks.insert_one(status_obj.model_dump())
     return status_obj
 
 @api_router.get("/status", response_model=List[StatusCheck])
