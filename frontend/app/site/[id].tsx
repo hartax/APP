@@ -17,7 +17,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useLocalSearchParams, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
-import { sitesApi, Site, Photo } from '../../src/api/sites';
+import { sitesApi, Site, Photo, CustomField } from '../../src/api/sites';
 import { useLanguage } from '../../src/contexts/LanguageContext';
 
 const BAY_STATUS_COLORS: { [key: string]: string } = {
@@ -40,6 +40,13 @@ export default function SiteDetailScreen() {
   const [captionInput, setCaptionInput] = useState('');
   const [showCaptionModal, setShowCaptionModal] = useState(false);
   const [pendingImage, setPendingImage] = useState<string | null>(null);
+  
+  // Custom field modals
+  const [showAddFieldModal, setShowAddFieldModal] = useState(false);
+  const [newFieldName, setNewFieldName] = useState('');
+  const [newFieldValue, setNewFieldValue] = useState('');
+  const [editingField, setEditingField] = useState<CustomField | null>(null);
+  const [showEditFieldModal, setShowEditFieldModal] = useState(false);
 
   const fetchSite = async () => {
     if (!id) return;
@@ -77,7 +84,6 @@ export default function SiteDetailScreen() {
       if (supported) {
         Linking.openURL(url);
       } else {
-        // Fallback to Google Maps web URL
         Linking.openURL(`https://www.google.com/maps/dir/?api=1&destination=${encodedAddress}`);
       }
     });
@@ -127,6 +133,7 @@ export default function SiteDetailScreen() {
     );
   };
 
+  // Photo handling
   const requestPermissions = async () => {
     const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (status !== 'granted') {
@@ -229,6 +236,95 @@ export default function SiteDetailScreen() {
     );
   };
 
+  // Custom field handling
+  const handleAddCustomField = async () => {
+    if (!site || !newFieldName.trim() || !newFieldValue.trim()) {
+      Alert.alert(t('error'), t('requiredField'));
+      return;
+    }
+
+    setShowAddFieldModal(false);
+    setActionLoading(true);
+
+    try {
+      const updated = await sitesApi.addCustomField(site.id, newFieldName.trim(), newFieldValue.trim());
+      setSite(updated);
+      setNewFieldName('');
+      setNewFieldValue('');
+      Alert.alert(t('success'), t('fieldAdded'));
+    } catch (error) {
+      console.error('Error adding custom field:', error);
+      Alert.alert(t('error'), 'Failed to add custom field');
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  const handleEditCustomField = (field: CustomField) => {
+    setEditingField(field);
+    setNewFieldName(field.name);
+    setNewFieldValue(field.value);
+    setShowEditFieldModal(true);
+  };
+
+  const handleUpdateCustomField = async () => {
+    if (!site || !editingField || !newFieldName.trim() || !newFieldValue.trim()) {
+      Alert.alert(t('error'), t('requiredField'));
+      return;
+    }
+
+    setShowEditFieldModal(false);
+    setActionLoading(true);
+
+    try {
+      const updated = await sitesApi.updateCustomField(
+        site.id, 
+        editingField.id, 
+        newFieldName.trim(), 
+        newFieldValue.trim()
+      );
+      setSite(updated);
+      setNewFieldName('');
+      setNewFieldValue('');
+      setEditingField(null);
+      Alert.alert(t('success'), t('siteUpdated'));
+    } catch (error) {
+      console.error('Error updating custom field:', error);
+      Alert.alert(t('error'), 'Failed to update custom field');
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  const handleDeleteCustomField = (fieldId: string) => {
+    if (!site) return;
+
+    Alert.alert(
+      t('delete'),
+      t('confirmDelete'),
+      [
+        { text: t('cancel'), style: 'cancel' },
+        {
+          text: t('delete'),
+          style: 'destructive',
+          onPress: async () => {
+            setActionLoading(true);
+            try {
+              await sitesApi.deleteCustomField(site.id, fieldId);
+              fetchSite();
+              Alert.alert(t('success'), t('fieldDeleted'));
+            } catch (error) {
+              console.error('Error deleting custom field:', error);
+              Alert.alert(t('error'), 'Failed to delete custom field');
+            } finally {
+              setActionLoading(false);
+            }
+          },
+        },
+      ]
+    );
+  };
+
   if (loading) {
     return (
       <SafeAreaView style={styles.container}>
@@ -291,13 +387,87 @@ export default function SiteDetailScreen() {
           </TouchableOpacity>
         </View>
 
+        {/* Additional Info Section */}
+        <View style={styles.section}>
+          <View style={styles.sectionHeader}>
+            <Ionicons name="information-circle-outline" size={20} color="#8b5cf6" />
+            <Text style={styles.sectionTitle}>{t('additionalInfo')}</Text>
+          </View>
+          
+          {site.code_correspondant && (
+            <View style={styles.infoRow}>
+              <Text style={styles.infoLabel}>{t('correspondentCode')}:</Text>
+              <Text style={styles.infoValue}>{site.code_correspondant}</Text>
+            </View>
+          )}
+          
+          {site.donnees_telephonie && (
+            <View style={styles.infoRow}>
+              <Text style={styles.infoLabel}>{t('telephonyData')}:</Text>
+              <Text style={styles.infoValue}>{site.donnees_telephonie}</Text>
+            </View>
+          )}
+          
+          {site.centre_cout && (
+            <View style={styles.infoRow}>
+              <Text style={styles.infoLabel}>{t('costCenter')}:</Text>
+              <Text style={styles.infoValue}>{site.centre_cout}</Text>
+            </View>
+          )}
+
+          {!site.code_correspondant && !site.donnees_telephonie && !site.centre_cout && (
+            <Text style={styles.emptyText}>-</Text>
+          )}
+        </View>
+
+        {/* Custom Fields Section */}
+        <View style={styles.section}>
+          <View style={styles.sectionHeader}>
+            <Ionicons name="list-outline" size={20} color="#8b5cf6" />
+            <Text style={styles.sectionTitle}>{t('customFields')}</Text>
+            <TouchableOpacity 
+              style={styles.addFieldButton}
+              onPress={() => setShowAddFieldModal(true)}
+            >
+              <Ionicons name="add" size={20} color="#8b5cf6" />
+            </TouchableOpacity>
+          </View>
+
+          {site.custom_fields && site.custom_fields.length > 0 ? (
+            site.custom_fields.map((field) => (
+              <View key={field.id} style={styles.customFieldItem}>
+                <View style={styles.customFieldContent}>
+                  <Text style={styles.customFieldName}>{field.name}</Text>
+                  <Text style={styles.customFieldValue}>{field.value}</Text>
+                </View>
+                <View style={styles.customFieldActions}>
+                  <TouchableOpacity 
+                    style={styles.fieldActionButton}
+                    onPress={() => handleEditCustomField(field)}
+                  >
+                    <Ionicons name="pencil" size={16} color="#8b5cf6" />
+                  </TouchableOpacity>
+                  <TouchableOpacity 
+                    style={styles.fieldActionButton}
+                    onPress={() => handleDeleteCustomField(field.id)}
+                  >
+                    <Ionicons name="trash" size={16} color="#ef4444" />
+                  </TouchableOpacity>
+                </View>
+              </View>
+            ))
+          ) : (
+            <Text style={styles.emptyText}>{t('noCustomFields')}</Text>
+          )}
+        </View>
+
         {/* Visit Info Section */}
         <View style={styles.section}>
           <View style={styles.sectionHeader}>
             <Ionicons name="calendar-outline" size={20} color="#8b5cf6" />
             <Text style={styles.sectionTitle}>{t('lastVisit')}</Text>
           </View>
-          <Text style={styles.infoValue}>
+          <Text style={styles.visitValue}>
             {site.derniere_visite
               ? new Date(site.derniere_visite).toLocaleDateString(language === 'fr' ? 'fr-FR' : 'en-US', {
                   year: 'numeric',
@@ -453,6 +623,83 @@ export default function SiteDetailScreen() {
         </View>
       </Modal>
 
+      {/* Add Custom Field Modal */}
+      <Modal visible={showAddFieldModal} transparent animationType="fade">
+        <View style={styles.captionModalContainer}>
+          <View style={styles.captionModalContent}>
+            <Text style={styles.captionModalTitle}>{t('addCustomField')}</Text>
+            <TextInput
+              style={[styles.captionInput, { marginBottom: 12 }]}
+              value={newFieldName}
+              onChangeText={setNewFieldName}
+              placeholder={t('enterFieldName')}
+              placeholderTextColor="#6b7280"
+            />
+            <TextInput
+              style={styles.captionInput}
+              value={newFieldValue}
+              onChangeText={setNewFieldValue}
+              placeholder={t('enterFieldValue')}
+              placeholderTextColor="#6b7280"
+            />
+            <View style={styles.captionModalButtons}>
+              <TouchableOpacity
+                style={styles.captionCancelButton}
+                onPress={() => {
+                  setShowAddFieldModal(false);
+                  setNewFieldName('');
+                  setNewFieldValue('');
+                }}
+              >
+                <Text style={styles.captionCancelText}>{t('cancel')}</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={styles.captionSaveButton} onPress={handleAddCustomField}>
+                <Text style={styles.captionSaveText}>{t('add')}</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Edit Custom Field Modal */}
+      <Modal visible={showEditFieldModal} transparent animationType="fade">
+        <View style={styles.captionModalContainer}>
+          <View style={styles.captionModalContent}>
+            <Text style={styles.captionModalTitle}>{t('edit')}</Text>
+            <TextInput
+              style={[styles.captionInput, { marginBottom: 12 }]}
+              value={newFieldName}
+              onChangeText={setNewFieldName}
+              placeholder={t('enterFieldName')}
+              placeholderTextColor="#6b7280"
+            />
+            <TextInput
+              style={styles.captionInput}
+              value={newFieldValue}
+              onChangeText={setNewFieldValue}
+              placeholder={t('enterFieldValue')}
+              placeholderTextColor="#6b7280"
+            />
+            <View style={styles.captionModalButtons}>
+              <TouchableOpacity
+                style={styles.captionCancelButton}
+                onPress={() => {
+                  setShowEditFieldModal(false);
+                  setNewFieldName('');
+                  setNewFieldValue('');
+                  setEditingField(null);
+                }}
+              >
+                <Text style={styles.captionCancelText}>{t('cancel')}</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={styles.captionSaveButton} onPress={handleUpdateCustomField}>
+                <Text style={styles.captionSaveText}>{t('save')}</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
       {actionLoading && (
         <View style={styles.loadingOverlay}>
           <ActivityIndicator size="large" color="#8b5cf6" />
@@ -537,6 +784,7 @@ const styles = StyleSheet.create({
     color: '#fff',
     fontSize: 18,
     fontWeight: '600',
+    flex: 1,
   },
   addressText: {
     color: '#fff',
@@ -562,9 +810,68 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: '600',
   },
+  infoRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingVertical: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: '#2d2d4a',
+  },
+  infoLabel: {
+    color: '#9ca3af',
+    fontSize: 14,
+  },
   infoValue: {
     color: '#fff',
     fontSize: 16,
+    fontWeight: '500',
+  },
+  visitValue: {
+    color: '#fff',
+    fontSize: 16,
+  },
+  emptyText: {
+    color: '#6b7280',
+    fontSize: 14,
+    fontStyle: 'italic',
+  },
+  addFieldButton: {
+    backgroundColor: '#1f1f3a',
+    borderRadius: 8,
+    padding: 8,
+    borderWidth: 1,
+    borderColor: '#8b5cf6',
+  },
+  customFieldItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#1f1f3a',
+    borderRadius: 12,
+    padding: 12,
+    marginBottom: 8,
+  },
+  customFieldContent: {
+    flex: 1,
+  },
+  customFieldName: {
+    color: '#9ca3af',
+    fontSize: 12,
+    marginBottom: 2,
+  },
+  customFieldValue: {
+    color: '#fff',
+    fontSize: 16,
+    fontWeight: '500',
+  },
+  customFieldActions: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  fieldActionButton: {
+    padding: 8,
+    backgroundColor: '#2d2d4a',
+    borderRadius: 8,
   },
   markVisitedButton: {
     flexDirection: 'row',
