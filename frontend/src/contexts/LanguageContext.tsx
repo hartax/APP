@@ -74,6 +74,43 @@ const translations: Translations = {
     fr: 'Dernière visite',
     en: 'Last Visit',
   },
+  // New contextual fields
+  correspondentCode: {
+    fr: 'Code correspondant info',
+    en: 'Correspondent Code',
+  },
+  telephonyData: {
+    fr: 'Données téléphonie',
+    en: 'Telephony Data',
+  },
+  costCenter: {
+    fr: 'Centre de coût',
+    en: 'Cost Center',
+  },
+  customFields: {
+    fr: 'Champs personnalisés',
+    en: 'Custom Fields',
+  },
+  addCustomField: {
+    fr: 'Ajouter un champ',
+    en: 'Add Field',
+  },
+  fieldName: {
+    fr: 'Nom du champ',
+    en: 'Field Name',
+  },
+  fieldValue: {
+    fr: 'Valeur',
+    en: 'Value',
+  },
+  noCustomFields: {
+    fr: 'Aucun champ personnalisé',
+    en: 'No custom fields',
+  },
+  additionalInfo: {
+    fr: 'Informations complémentaires',
+    en: 'Additional Information',
+  },
   // Bay status options
   statusOK: {
     fr: 'OK',
@@ -132,6 +169,10 @@ const translations: Translations = {
     fr: 'Choisir dans la galerie',
     en: 'Choose from Gallery',
   },
+  add: {
+    fr: 'Ajouter',
+    en: 'Add',
+  },
   // Messages
   noSites: {
     fr: 'Aucun site enregistré',
@@ -150,8 +191,8 @@ const translations: Translations = {
     en: 'Success',
   },
   confirmDelete: {
-    fr: 'Êtes-vous sûr de vouloir supprimer ce site ?',
-    en: 'Are you sure you want to delete this site?',
+    fr: 'Êtes-vous sûr de vouloir supprimer ?',
+    en: 'Are you sure you want to delete?',
   },
   siteCreated: {
     fr: 'Site créé avec succès',
@@ -196,6 +237,22 @@ const translations: Translations = {
   english: {
     fr: 'Anglais',
     en: 'English',
+  },
+  fieldAdded: {
+    fr: 'Champ ajouté avec succès',
+    en: 'Field added successfully',
+  },
+  fieldDeleted: {
+    fr: 'Champ supprimé avec succès',
+    en: 'Field deleted successfully',
+  },
+  enterFieldName: {
+    fr: 'Entrez le nom du champ',
+    en: 'Enter field name',
+  },
+  enterFieldValue: {
+    fr: 'Entrez la valeur',
+    en: 'Enter value',
   },
 };
 
