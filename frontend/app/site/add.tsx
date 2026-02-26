@@ -31,6 +31,9 @@ export default function AddSiteScreen() {
     code_postal: '',
     pays: 'France',
     etat_baie: 'Inconnu',
+    code_correspondant: '',
+    donnees_telephonie: '',
+    centre_cout: '',
     notes: '',
   });
 
@@ -85,6 +88,12 @@ export default function AddSiteScreen() {
           contentContainerStyle={styles.scrollContent}
           keyboardShouldPersistTaps="handled"
         >
+          {/* Basic Info Section */}
+          <View style={styles.sectionHeader}>
+            <Ionicons name="business-outline" size={20} color="#8b5cf6" />
+            <Text style={styles.sectionTitle}>Informations de base</Text>
+          </View>
+
           <View style={styles.formGroup}>
             <Text style={styles.label}>{t('establishmentCode')} *</Text>
             <TextInput
@@ -160,6 +169,45 @@ export default function AddSiteScreen() {
             </View>
           </View>
 
+          {/* Additional Info Section */}
+          <View style={[styles.sectionHeader, styles.sectionMargin]}>
+            <Ionicons name="information-circle-outline" size={20} color="#8b5cf6" />
+            <Text style={styles.sectionTitle}>{t('additionalInfo')}</Text>
+          </View>
+
+          <View style={styles.formGroup}>
+            <Text style={styles.label}>{t('correspondentCode')}</Text>
+            <TextInput
+              style={styles.input}
+              value={form.code_correspondant}
+              onChangeText={(text) => setForm({ ...form, code_correspondant: text })}
+              placeholder="Ex: ARI"
+              placeholderTextColor="#6b7280"
+            />
+          </View>
+
+          <View style={styles.formGroup}>
+            <Text style={styles.label}>{t('telephonyData')}</Text>
+            <TextInput
+              style={styles.input}
+              value={form.donnees_telephonie}
+              onChangeText={(text) => setForm({ ...form, donnees_telephonie: text })}
+              placeholder="Ex: 01 23 45 67 89"
+              placeholderTextColor="#6b7280"
+            />
+          </View>
+
+          <View style={styles.formGroup}>
+            <Text style={styles.label}>{t('costCenter')}</Text>
+            <TextInput
+              style={styles.input}
+              value={form.centre_cout}
+              onChangeText={(text) => setForm({ ...form, centre_cout: text })}
+              placeholder="Ex: CC-12345"
+              placeholderTextColor="#6b7280"
+            />
+          </View>
+
           <View style={styles.formGroup}>
             <Text style={styles.label}>{t('notes')}</Text>
             <TextInput
@@ -215,6 +263,20 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     padding: 16,
+  },
+  sectionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 16,
+  },
+  sectionMargin: {
+    marginTop: 24,
+  },
+  sectionTitle: {
+    color: '#fff',
+    fontSize: 18,
+    fontWeight: '600',
   },
   formGroup: {
     marginBottom: 20,
