@@ -34,6 +34,11 @@ class Photo(BaseModel):
     caption: Optional[str] = None
     created_at: datetime = Field(default_factory=datetime.utcnow)
 
+class CustomField(BaseModel):
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    name: str
+    value: str
+
 class Site(BaseModel):
     id: str = Field(default_factory=lambda: str(uuid.uuid4()))
     code_etablissement: str
@@ -43,6 +48,12 @@ class Site(BaseModel):
     code_postal: Optional[str] = None
     pays: str = "France"
     etat_baie: str = "Inconnu"  # OK, Bon, Inconnu, Mauvais état, À refaire
+    # New contextual fields
+    code_correspondant: Optional[str] = None  # Code du correspondant info (ex: ARI)
+    donnees_telephonie: Optional[str] = None  # Données de téléphonie
+    centre_cout: Optional[str] = None  # Centre de coût
+    # Dynamic custom fields
+    custom_fields: List[CustomField] = []
     notes: Optional[str] = None
     photos: List[Photo] = []
     derniere_visite: Optional[datetime] = None
@@ -57,6 +68,9 @@ class SiteCreate(BaseModel):
     code_postal: Optional[str] = None
     pays: str = "France"
     etat_baie: str = "Inconnu"
+    code_correspondant: Optional[str] = None
+    donnees_telephonie: Optional[str] = None
+    centre_cout: Optional[str] = None
     notes: Optional[str] = None
 
 class SiteUpdate(BaseModel):
@@ -67,8 +81,19 @@ class SiteUpdate(BaseModel):
     code_postal: Optional[str] = None
     pays: Optional[str] = None
     etat_baie: Optional[str] = None
+    code_correspondant: Optional[str] = None
+    donnees_telephonie: Optional[str] = None
+    centre_cout: Optional[str] = None
     notes: Optional[str] = None
     derniere_visite: Optional[datetime] = None
+
+class CustomFieldAdd(BaseModel):
+    name: str
+    value: str
+
+class CustomFieldUpdate(BaseModel):
+    name: Optional[str] = None
+    value: Optional[str] = None
 
 class PhotoAdd(BaseModel):
     base64: str
