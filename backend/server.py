@@ -219,6 +219,68 @@ async def mark_site_visited(site_id: str):
     updated_site = await db.sites.find_one({"id": site_id})
     return Site(**updated_site)
 
+# Custom Fields Management
+@api_router.post("/sites/{site_id}/custom-fields", response_model=Site)
+async def add_custom_field(site_id: str, field_input: CustomFieldAdd):
+    """Add a custom field to a site"""
+    site = await db.sites.find_one({"id": site_id})
+    if not site:
+        raise HTTPException(status_code=404, detail="Site not found")
+    
+    custom_field = CustomField(name=field_input.name, value=field_input.value)
+    
+    await db.sites.update_one(
+        {"id": site_id},
+        {
+            "$push": {"custom_fields": custom_field.model_dump()},
+            "$set": {"updated_at": datetime.utcnow()}
+        }
+    )
+    
+    updated_site = await db.sites.find_one({"id": site_id})
+    return Site(**updated_site)
+
+@api_router.put("/sites/{site_id}/custom-fields/{field_id}", response_model=Site)
+async def update_custom_field(site_id: str, field_id: str, field_update: CustomFieldUpdate):
+    """Update a custom field"""
+    site = await db.sites.find_one({"id": site_id})
+    if not site:
+        raise HTTPException(status_code=404, detail="Site not found")
+    
+    # Build update query for the specific custom field
+    update_fields = {}
+    if field_update.name is not None:
+        update_fields["custom_fields.$.name"] = field_update.name
+    if field_update.value is not None:
+        update_fields["custom_fields.$.value"] = field_update.value
+    
+    if update_fields:
+        update_fields["updated_at"] = datetime.utcnow()
+        await db.sites.update_one(
+            {"id": site_id, "custom_fields.id": field_id},
+            {"$set": update_fields}
+        )
+    
+    updated_site = await db.sites.find_one({"id": site_id})
+    return Site(**updated_site)
+
+@api_router.delete("/sites/{site_id}/custom-fields/{field_id}")
+async def delete_custom_field(site_id: str, field_id: str):
+    """Delete a custom field from a site"""
+    site = await db.sites.find_one({"id": site_id})
+    if not site:
+        raise HTTPException(status_code=404, detail="Site not found")
+    
+    await db.sites.update_one(
+        {"id": site_id},
+        {
+            "$pull": {"custom_fields": {"id": field_id}},
+            "$set": {"updated_at": datetime.utcnow()}
+        }
+    )
+    
+    return {"message": "Custom field deleted successfully"}
+
 # Search sites
 @api_router.get("/sites/search/{query}", response_model=List[Site])
 async def search_sites(query: str):
