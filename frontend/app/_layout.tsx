@@ -22,7 +22,7 @@ export default function RootLayout() {
         }}
       >
         <Stack.Screen 
-          name="index" 
+          name="(tabs)" 
           options={{ headerShown: false }} 
         />
         <Stack.Screen 
@@ -36,6 +36,10 @@ export default function RootLayout() {
         <Stack.Screen 
           name="site/edit/[id]" 
           options={{ title: 'Modifier le site' }} 
+        />
+        <Stack.Screen 
+          name="baie/[id]" 
+          options={{ title: 'État de la baie' }} 
         />
       </Stack>
     </LanguageProvider>

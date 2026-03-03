@@ -9,25 +9,16 @@ import {
   ActivityIndicator,
   RefreshControl,
   Alert,
-  Platform,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { sitesApi, Site } from '../src/api/sites';
-import { useLanguage } from '../src/contexts/LanguageContext';
+import { sitesApi, Site } from '../../src/api/sites';
+import { useLanguage } from '../../src/contexts/LanguageContext';
 
-const BAY_STATUS_COLORS: { [key: string]: string } = {
-  'OK': '#22c55e',
-  'Bon': '#3b82f6',
-  'Inconnu': '#6b7280',
-  'Mauvais état': '#f59e0b',
-  'À refaire': '#ef4444',
-};
-
-export default function HomeScreen() {
+export default function SitesScreen() {
   const router = useRouter();
-  const { t, language, setLanguage } = useLanguage();
+  const { t, language } = useLanguage();
   const [sites, setSites] = useState<Site[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -72,10 +63,6 @@ export default function HomeScreen() {
     fetchSites();
   };
 
-  const toggleLanguage = () => {
-    setLanguage(language === 'fr' ? 'en' : 'fr');
-  };
-
   const renderSiteItem = ({ item }: { item: Site }) => (
     <TouchableOpacity
       style={styles.siteCard}
@@ -86,14 +73,6 @@ export default function HomeScreen() {
         <View style={styles.codeContainer}>
           <Ionicons name="business-outline" size={18} color="#8b5cf6" />
           <Text style={styles.codeText}>{item.code_etablissement}</Text>
-        </View>
-        <View
-          style={[
-            styles.statusBadge,
-            { backgroundColor: BAY_STATUS_COLORS[item.etat_baie] || '#6b7280' },
-          ]}
-        >
-          <Text style={styles.statusText}>{item.etat_baie}</Text>
         </View>
       </View>
       
@@ -115,6 +94,12 @@ export default function HomeScreen() {
               : t('neverVisited')}
           </Text>
         </View>
+        {item.code_correspondant && (
+          <View style={styles.infoItem}>
+            <Ionicons name="person-outline" size={14} color="#6b7280" />
+            <Text style={styles.infoText}>{item.code_correspondant}</Text>
+          </View>
+        )}
         {item.photos.length > 0 && (
           <View style={styles.infoItem}>
             <Ionicons name="camera-outline" size={14} color="#6b7280" />
@@ -140,12 +125,9 @@ export default function HomeScreen() {
     <SafeAreaView style={styles.container}>
       <View style={styles.header}>
         <View style={styles.titleContainer}>
-          <Ionicons name="map-outline" size={28} color="#8b5cf6" />
-          <Text style={styles.title}>{t('appTitle')}</Text>
+          <Ionicons name="business" size={24} color="#8b5cf6" />
+          <Text style={styles.title}>Sites</Text>
         </View>
-        <TouchableOpacity onPress={toggleLanguage} style={styles.langButton}>
-          <Text style={styles.langText}>{language.toUpperCase()}</Text>
-        </TouchableOpacity>
       </View>
 
       <View style={styles.searchContainer}>
@@ -218,19 +200,6 @@ const styles = StyleSheet.create({
     fontWeight: 'bold',
     color: '#fff',
   },
-  langButton: {
-    backgroundColor: '#1f1f3a',
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: '#8b5cf6',
-  },
-  langText: {
-    color: '#8b5cf6',
-    fontWeight: '600',
-    fontSize: 14,
-  },
   searchContainer: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -277,16 +246,6 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '600',
   },
-  statusBadge: {
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 12,
-  },
-  statusText: {
-    color: '#fff',
-    fontSize: 12,
-    fontWeight: '600',
-  },
   enseigneText: {
     color: '#fff',
     fontSize: 18,
@@ -306,8 +265,9 @@ const styles = StyleSheet.create({
   },
   cardFooter: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
+    justifyContent: 'flex-start',
     alignItems: 'center',
+    gap: 16,
     borderTopWidth: 1,
     borderTopColor: '#2d2d4a',
     paddingTop: 12,
