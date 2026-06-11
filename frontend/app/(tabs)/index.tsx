@@ -6,12 +6,21 @@ import {
   TouchableOpacity,
   ScrollView,
   RefreshControl,
+  Alert,
+  ActivityIndicator,
+  Platform,
+  Linking,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import * as DocumentPicker from 'expo-document-picker';
+import * as FileSystem from 'expo-file-system';
+import * as Sharing from 'expo-sharing';
 import { sitesApi, Site } from '../../src/api/sites';
 import { useLanguage } from '../../src/contexts/LanguageContext';
+
+const API_URL = process.env.EXPO_PUBLIC_BACKEND_URL;
 
 const BAY_STATUS_COLORS: { [key: string]: string } = {
   'OK': '#22c55e',
@@ -26,6 +35,8 @@ export default function HomeScreen() {
   const { t, language, setLanguage } = useLanguage();
   const [sites, setSites] = useState<Site[]>([]);
   const [refreshing, setRefreshing] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const [exporting, setExporting] = useState(false);
 
   const fetchSites = async () => {
     try {
@@ -46,6 +57,170 @@ export default function HomeScreen() {
 
   const toggleLanguage = () => {
     setLanguage(language === 'fr' ? 'en' : 'fr');
+  };
+
+  const handleImportExcel = async () => {
+    try {
+      const result = await DocumentPicker.getDocumentAsync({
+        type: [
+          'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          'application/vnd.ms-excel',
+        ],
+        copyToCacheDirectory: true,
+      });
+
+      if (result.canceled) {
+        return;
+      }
+
+      const file = result.assets[0];
+      
+      Alert.alert(
+        language === 'fr' ? 'Confirmer l\'import' : 'Confirm Import',
+        language === 'fr' 
+          ? `Voulez-vous importer le fichier "${file.name}" ?\n\nAttention: Cela remplacera toutes les données existantes.`
+          : `Do you want to import the file "${file.name}"?\n\nWarning: This will replace all existing data.`,
+        [
+          { text: t('cancel'), style: 'cancel' },
+          {
+            text: language === 'fr' ? 'Importer' : 'Import',
+            style: 'destructive',
+            onPress: () => uploadFile(file),
+          },
+        ]
+      );
+    } catch (error) {
+      console.error('Error picking document:', error);
+      Alert.alert(t('error'), 'Failed to pick document');
+    }
+  };
+
+  const uploadFile = async (file: DocumentPicker.DocumentPickerAsset) => {
+    setImporting(true);
+    
+    try {
+      const formData = new FormData();
+      
+      const fileToUpload = {
+        uri: file.uri,
+        type: file.mimeType || 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        name: file.name,
+      } as any;
+      
+      formData.append('file', fileToUpload);
+
+      const response = await fetch(`${API_URL}/api/import/excel`, {
+        method: 'POST',
+        body: formData,
+        headers: {
+          'Accept': 'application/json',
+        },
+      });
+
+      const result = await response.json();
+
+      if (result.success) {
+        Alert.alert(
+          t('success'),
+          language === 'fr' 
+            ? `Import réussi !\n${result.imported_count} sites importés.`
+            : `Import successful!\n${result.imported_count} sites imported.`,
+          [{ text: 'OK', onPress: fetchSites }]
+        );
+      } else {
+        Alert.alert(
+          t('error'),
+          result.message || 'Import failed'
+        );
+      }
+    } catch (error) {
+      console.error('Upload error:', error);
+      Alert.alert(
+        t('error'),
+        language === 'fr' 
+          ? 'Erreur lors de l\'import du fichier'
+          : 'Error importing file'
+      );
+    } finally {
+      setImporting(false);
+    }
+  };
+
+  const handleExportExcel = async () => {
+    if (sites.length === 0) {
+      Alert.alert(
+        t('error'),
+        language === 'fr' 
+          ? 'Aucun site à exporter'
+          : 'No sites to export'
+      );
+      return;
+    }
+
+    setExporting(true);
+
+    try {
+      const exportUrl = `${API_URL}/api/export/excel`;
+      const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+      const filename = `sites_export_${timestamp}.xlsx`;
+
+      if (Platform.OS === 'web') {
+        // For web, just open the URL to trigger download
+        if (typeof window !== 'undefined') {
+          const link = document.createElement('a');
+          link.href = exportUrl;
+          link.download = filename;
+          document.body.appendChild(link);
+          link.click();
+          document.body.removeChild(link);
+        } else {
+          await Linking.openURL(exportUrl);
+        }
+        
+        Alert.alert(
+          t('success'),
+          language === 'fr' 
+            ? `Export réussi !\n${sites.length} sites exportés.`
+            : `Export successful!\n${sites.length} sites exported.`
+        );
+      } else {
+        // For mobile, download to local filesystem then share
+        const fileUri = `${FileSystem.cacheDirectory}${filename}`;
+        
+        const downloadResult = await FileSystem.downloadAsync(exportUrl, fileUri);
+        
+        if (downloadResult.status === 200) {
+          const isAvailable = await Sharing.isAvailableAsync();
+          
+          if (isAvailable) {
+            await Sharing.shareAsync(downloadResult.uri, {
+              mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+              dialogTitle: language === 'fr' ? 'Partager l\'export' : 'Share Export',
+              UTI: 'org.openxmlformats.spreadsheetml.sheet',
+            });
+          } else {
+            Alert.alert(
+              t('success'),
+              language === 'fr' 
+                ? `Fichier sauvegardé:\n${fileUri}`
+                : `File saved:\n${fileUri}`
+            );
+          }
+        } else {
+          throw new Error(`Download failed with status ${downloadResult.status}`);
+        }
+      }
+    } catch (error) {
+      console.error('Export error:', error);
+      Alert.alert(
+        t('error'),
+        language === 'fr' 
+          ? 'Erreur lors de l\'export'
+          : 'Error during export'
+      );
+    } finally {
+      setExporting(false);
+    }
   };
 
   // Calculate stats
@@ -103,8 +278,53 @@ export default function HomeScreen() {
           </Text>
         </View>
 
-        {/* Quick Stats */}
+        {/* Import/Export Section */}
         <Text style={styles.sectionTitle}>
+          {language === 'fr' ? 'Import / Export' : 'Import / Export'}
+        </Text>
+        <View style={styles.importExportContainer}>
+          <TouchableOpacity 
+            style={[styles.ieButton, styles.importButton, importing && styles.buttonDisabled]}
+            onPress={handleImportExcel}
+            disabled={importing || exporting}
+          >
+            {importing ? (
+              <ActivityIndicator color="#fff" />
+            ) : (
+              <>
+                <Ionicons name="cloud-upload" size={22} color="#fff" />
+                <Text style={styles.ieButtonText}>
+                  {language === 'fr' ? 'Importer Excel' : 'Import Excel'}
+                </Text>
+              </>
+            )}
+          </TouchableOpacity>
+
+          <TouchableOpacity 
+            style={[styles.ieButton, styles.exportButton, exporting && styles.buttonDisabled]}
+            onPress={handleExportExcel}
+            disabled={importing || exporting}
+          >
+            {exporting ? (
+              <ActivityIndicator color="#fff" />
+            ) : (
+              <>
+                <Ionicons name="cloud-download" size={22} color="#fff" />
+                <Text style={styles.ieButtonText}>
+                  {language === 'fr' ? 'Exporter Excel' : 'Export Excel'}
+                </Text>
+              </>
+            )}
+          </TouchableOpacity>
+        </View>
+        <Text style={styles.importHint}>
+          {language === 'fr' 
+            ? `${totalSites} sites disponibles - Formats: .xlsx, .xls`
+            : `${totalSites} sites available - Formats: .xlsx, .xls`}
+        </Text>
+
+        {/* Quick Stats */}
+        <Text style={[styles.sectionTitle, { marginTop: 24 }]}>
           {language === 'fr' ? 'Aperçu rapide' : 'Quick Overview'}
         </Text>
         <View style={styles.statsGrid}>
@@ -189,6 +409,19 @@ export default function HomeScreen() {
           </TouchableOpacity>
         </View>
       </ScrollView>
+
+      {(importing || exporting) && (
+        <View style={styles.loadingOverlay}>
+          <View style={styles.loadingBox}>
+            <ActivityIndicator size="large" color="#8b5cf6" />
+            <Text style={styles.loadingText}>
+              {importing 
+                ? (language === 'fr' ? 'Import en cours...' : 'Importing...')
+                : (language === 'fr' ? 'Export en cours...' : 'Exporting...')}
+            </Text>
+          </View>
+        </View>
+      )}
     </SafeAreaView>
   );
 }
@@ -255,6 +488,39 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: '#fff',
     marginBottom: 12,
+  },
+  importExportContainer: {
+    flexDirection: 'row',
+    gap: 12,
+  },
+  ieButton: {
+    flex: 1,
+    borderRadius: 12,
+    padding: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  importButton: {
+    backgroundColor: '#10b981',
+  },
+  exportButton: {
+    backgroundColor: '#3b82f6',
+  },
+  buttonDisabled: {
+    opacity: 0.6,
+  },
+  ieButtonText: {
+    color: '#fff',
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  importHint: {
+    color: '#6b7280',
+    fontSize: 12,
+    marginTop: 8,
+    textAlign: 'center',
   },
   statsGrid: {
     flexDirection: 'row',
@@ -342,5 +608,22 @@ const styles = StyleSheet.create({
   },
   actionTextSecondary: {
     color: '#8b5cf6',
+  },
+  loadingOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: 'rgba(0, 0, 0, 0.7)',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  loadingBox: {
+    backgroundColor: '#1f1f3a',
+    borderRadius: 16,
+    padding: 32,
+    alignItems: 'center',
+  },
+  loadingText: {
+    color: '#fff',
+    marginTop: 16,
+    fontSize: 16,
   },
 });

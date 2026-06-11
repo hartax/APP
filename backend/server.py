@@ -1,4 +1,5 @@
-from fastapi import FastAPI, APIRouter, HTTPException
+from fastapi import FastAPI, APIRouter, HTTPException, UploadFile, File
+from fastapi.responses import StreamingResponse
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
@@ -6,9 +7,12 @@ import os
 import logging
 from pathlib import Path
 from pydantic import BaseModel, Field
-from typing import List, Optional
+from typing import List, Optional, Dict, Any
 import uuid
 from datetime import datetime
+import pandas as pd
+from io import BytesIO
+import traceback
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
@@ -308,6 +312,97 @@ async def create_status_check(input: StatusCheckCreate):
 async def get_status_checks():
     status_checks = await db.status_checks.find().to_list(1000)
     return [StatusCheck(**status_check) for status_check in status_checks]
+
+from fastapi.responses import StreamingResponse
+
+@api_router.get("/export/excel")
+async def export_excel():
+    """Export all sites to an Excel file"""
+    try:
+        # Fetch all sites
+        sites = await db.sites.find().sort("enseigne", 1).to_list(10000)
+        
+        if not sites:
+            raise HTTPException(status_code=404, detail="No sites to export")
+        
+        # Collect all custom field names across all sites
+        all_custom_field_names = set()
+        for site in sites:
+            for cf in site.get("custom_fields", []):
+                all_custom_field_names.add(cf.get("name", ""))
+        all_custom_field_names = sorted([n for n in all_custom_field_names if n])
+        
+        # Build rows
+        rows = []
+        for site in sites:
+            row = {
+                "Code Ets": site.get("code_etablissement", ""),
+                "Enseigne": site.get("enseigne", ""),
+                "Adresse": site.get("adresse", ""),
+                "Ville": site.get("ville", "") or "",
+                "Code Postal": site.get("code_postal", "") or "",
+                "Pays": site.get("pays", "") or "",
+                "État Baie": site.get("etat_baie", "") or "",
+                "Code Correspondant (CI)": site.get("code_correspondant", "") or "",
+                "Données Téléphonie": site.get("donnees_telephonie", "") or "",
+                "Centre de Coût": site.get("centre_cout", "") or "",
+                "Notes": site.get("notes", "") or "",
+                "Nombre de Photos": len(site.get("photos", [])),
+                "Dernière Visite": site.get("derniere_visite").strftime("%d/%m/%Y %H:%M") if site.get("derniere_visite") else "",
+                "Créé le": site.get("created_at").strftime("%d/%m/%Y %H:%M") if site.get("created_at") else "",
+                "Modifié le": site.get("updated_at").strftime("%d/%m/%Y %H:%M") if site.get("updated_at") else "",
+            }
+            
+            # Add custom fields as separate columns
+            site_custom_fields = {cf.get("name", ""): cf.get("value", "") for cf in site.get("custom_fields", [])}
+            for cf_name in all_custom_field_names:
+                row[cf_name] = site_custom_fields.get(cf_name, "")
+            
+            rows.append(row)
+        
+        # Create DataFrame
+        df = pd.DataFrame(rows)
+        
+        # Write to Excel in memory
+        output = BytesIO()
+        with pd.ExcelWriter(output, engine='openpyxl') as writer:
+            df.to_excel(writer, sheet_name='Sites', index=False)
+            
+            # Auto-size columns
+            worksheet = writer.sheets['Sites']
+            for column in worksheet.columns:
+                max_length = 0
+                column_letter = column[0].column_letter
+                for cell in column:
+                    try:
+                        if cell.value:
+                            cell_length = len(str(cell.value))
+                            if cell_length > max_length:
+                                max_length = cell_length
+                    except:
+                        pass
+                adjusted_width = min(max_length + 2, 50)  # Cap at 50
+                worksheet.column_dimensions[column_letter].width = adjusted_width
+        
+        output.seek(0)
+        
+        # Generate filename with timestamp
+        timestamp = datetime.utcnow().strftime("%Y%m%d_%H%M%S")
+        filename = f"sites_export_{timestamp}.xlsx"
+        
+        return StreamingResponse(
+            output,
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={
+                "Content-Disposition": f"attachment; filename={filename}"
+            }
+        )
+        
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Export error: {str(e)}\n{traceback.format_exc()}")
+        raise HTTPException(status_code=500, detail=f"Export error: {str(e)}")
 
 # Include the router in the main app
 app.include_router(api_router)
