@@ -1,27 +1,41 @@
 import React from 'react';
 import { Tabs } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLanguage } from '../../src/contexts/LanguageContext';
 
 export default function TabsLayout() {
   const { t } = useLanguage();
+  const insets = useSafeAreaInsets();
 
   return (
     <Tabs
       screenOptions={{
+        tabBarPosition: 'top',
+        tabBarLabelPosition: 'below-icon',
         tabBarActiveTintColor: '#8b5cf6',
-        tabBarInactiveTintColor: '#6b7280',
+        tabBarInactiveTintColor: '#9ca3af',
         tabBarStyle: {
           backgroundColor: '#1a1a2e',
-          borderTopColor: '#2d2d4a',
-          borderTopWidth: 1,
-          height: 60,
-          paddingBottom: 8,
-          paddingTop: 8,
+          borderBottomColor: '#2d2d4a',
+          borderBottomWidth: 1,
+          borderTopWidth: 0,
+          height: 64 + insets.top,
+          paddingTop: insets.top + 6,
+          paddingBottom: 6,
+          elevation: 0,
+          shadowOpacity: 0,
         },
         tabBarLabelStyle: {
-          fontSize: 12,
+          fontSize: 11,
           fontWeight: '600',
+          marginTop: 2,
+        },
+        tabBarIconStyle: {
+          marginBottom: 0,
+        },
+        tabBarItemStyle: {
+          paddingVertical: 2,
         },
         headerStyle: {
           backgroundColor: '#1a1a2e',
@@ -36,8 +50,8 @@ export default function TabsLayout() {
         name="index"
         options={{
           title: t('home'),
-          tabBarIcon: ({ color, size }) => (
-            <Ionicons name="home-outline" size={size} color={color} />
+          tabBarIcon: ({ color }) => (
+            <Ionicons name="home-outline" size={22} color={color} />
           ),
           headerShown: false,
         }}
@@ -46,8 +60,8 @@ export default function TabsLayout() {
         name="sites"
         options={{
           title: 'Sites',
-          tabBarIcon: ({ color, size }) => (
-            <Ionicons name="business-outline" size={size} color={color} />
+          tabBarIcon: ({ color }) => (
+            <Ionicons name="business-outline" size={22} color={color} />
           ),
           headerShown: false,
         }}
@@ -56,8 +70,8 @@ export default function TabsLayout() {
         name="baies"
         options={{
           title: t('bayStatus'),
-          tabBarIcon: ({ color, size }) => (
-            <Ionicons name="server-outline" size={size} color={color} />
+          tabBarIcon: ({ color }) => (
+            <Ionicons name="server-outline" size={22} color={color} />
           ),
           headerShown: false,
         }}
