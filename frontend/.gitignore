@@ -18,6 +18,10 @@ expo-env.d.ts
 *.key
 *.mobileprovision
 
+# Native build outputs (Expo prebuild generates these - should never be committed)
+/android
+/ios
+
 # Metro
 .metro-health-check*
 
