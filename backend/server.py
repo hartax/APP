@@ -133,7 +133,8 @@ async def create_site(site_input: SiteCreate):
 @api_router.get("/sites", response_model=List[Site])
 async def get_sites():
     """Get all sites"""
-    sites = await db.sites.find().sort("updated_at", -1).to_list(1000)
+    # Use projection to exclude MongoDB _id field
+    sites = await db.sites.find({}, {"_id": 0}).sort("updated_at", -1).to_list(1000)
     return [Site(**site) for site in sites]
 
 @api_router.get("/sites/{site_id}", response_model=Site)
@@ -297,8 +298,210 @@ async def search_sites(query: str):
             {"ville": {"$regex": query, "$options": "i"}}
         ]
     }
-    sites = await db.sites.find(search_filter).sort("updated_at", -1).to_list(100)
+    sites = await db.sites.find(search_filter, {"_id": 0}).sort("updated_at", -1).to_list(100)
     return [Site(**site) for site in sites]
+
+# ============== EXCEL IMPORT ==============
+
+class ImportResult(BaseModel):
+    success: bool
+    message: str
+    imported_count: int
+    errors: List[str] = []
+
+def clean_value(val):
+    """Clean and convert Excel value"""
+    if pd.isna(val) or val is None:
+        return None
+    if isinstance(val, (int, float)):
+        if pd.isna(val):
+            return None
+        return str(int(val)) if float(val).is_integer() else str(val)
+    return str(val).strip() if str(val).strip() else None
+
+def parse_date(val):
+    """Parse date from various formats"""
+    if pd.isna(val) or val is None:
+        return None
+    try:
+        if isinstance(val, datetime):
+            return val
+        if isinstance(val, str):
+            for fmt in ["%d/%m/%Y", "%Y-%m-%d", "%d-%m-%Y", "%d.%m.%Y"]:
+                try:
+                    return datetime.strptime(val.strip(), fmt)
+                except:
+                    continue
+        return None
+    except:
+        return None
+
+@api_router.post("/import/excel", response_model=ImportResult)
+async def import_excel(file: UploadFile = File(...)):
+    """Import sites from Excel file - replaces all existing data"""
+    try:
+        logger.info(f"Starting Excel import: {file.filename}")
+        
+        content = await file.read()
+        xl = pd.ExcelFile(BytesIO(content))
+        logger.info(f"Sheet names found: {xl.sheet_names}")
+        
+        # Look for the data sheet
+        data_sheet = None
+        for sheet_name in xl.sheet_names:
+            if "coordonn" in sheet_name.lower() or "sites" in sheet_name.lower():
+                data_sheet = sheet_name
+                break
+        
+        if data_sheet is None:
+            data_sheet = xl.sheet_names[1] if len(xl.sheet_names) > 1 else xl.sheet_names[0]
+        
+        logger.info(f"Using sheet: {data_sheet}")
+        df = pd.read_excel(BytesIO(content), sheet_name=data_sheet)
+        logger.info(f"Data loaded. Shape: {df.shape}")
+        
+        # Map columns
+        column_map = {}
+        for col in df.columns:
+            col_upper = str(col).upper().strip()
+            if col_upper in ["CODE ETS", "CODE_ETS"]:
+                column_map[col] = "code_etablissement"
+            elif col_upper == "ENSEIGNE":
+                column_map[col] = "enseigne"
+            elif col_upper in ["ADRESSE", "AGENCE ADRESSE"]:
+                column_map[col] = "adresse"
+            elif col_upper == "AGENCE":
+                column_map[col] = "agence"
+            elif col_upper == "VILLE":
+                column_map[col] = "ville"
+            elif col_upper in ["CP", "CODE POSTAL"]:
+                column_map[col] = "code_postal"
+            elif col_upper == "CI":
+                column_map[col] = "code_correspondant"
+            elif col_upper in ["N° DU STANDARD", "N°DU STANDARD"]:
+                column_map[col] = "donnees_telephonie"
+            elif col_upper in ["DERNIERE VISITE DE SITE", "DERNIERE VISITE"]:
+                column_map[col] = "derniere_visite"
+            elif col_upper in ["REGIONS", "REGION"]:
+                column_map[col] = "region"
+            elif col_upper == "DGE":
+                column_map[col] = "responsable_dge"
+            elif col_upper == "TELDGE":
+                column_map[col] = "tel_dge"
+            elif col_upper == "MAIL DGE":
+                column_map[col] = "mail_dge"
+            elif col_upper == "RFE":
+                column_map[col] = "rfe"
+            elif col_upper == "TEL RFE":
+                column_map[col] = "tel_rfe"
+            elif col_upper == "MAIL RFE":
+                column_map[col] = "mail_rfe"
+            elif col_upper in ["SIRET", "N° SIRET"]:
+                column_map[col] = "siret"
+            elif col_upper in ["SIREN", "N° SIREN"]:
+                column_map[col] = "siren"
+            elif col_upper == "ERP":
+                column_map[col] = "erp"
+            elif col_upper in ["METIER", "MÉTIER"]:
+                column_map[col] = "metier"
+            elif col_upper == "TYPE ETS":
+                column_map[col] = "type_ets"
+            elif col_upper == "ADRESSE MAIL CI":
+                column_map[col] = "email_ci"
+            elif col_upper == "CODE DISTRIBUTEUR":
+                column_map[col] = "code_distributeur"
+            elif col_upper in ["MODÈLE PABX", "MODELE PABX"]:
+                column_map[col] = "modele_pabx"
+        
+        logger.info(f"Mapped {len(column_map)} columns")
+        
+        # Delete all existing sites
+        delete_result = await db.sites.delete_many({})
+        logger.info(f"Deleted {delete_result.deleted_count} existing sites")
+        
+        imported_count = 0
+        errors = []
+        
+        for idx, row in df.iterrows():
+            try:
+                site_data = {}
+                custom_fields = []
+                
+                for excel_col, value in row.items():
+                    field_name = column_map.get(excel_col)
+                    cleaned_value = clean_value(value)
+                    
+                    if cleaned_value:
+                        if field_name in ["code_etablissement", "enseigne", "adresse", "ville", "code_postal", "code_correspondant", "donnees_telephonie", "agence"]:
+                            site_data[field_name] = cleaned_value
+                        elif field_name == "derniere_visite":
+                            parsed_date = parse_date(value)
+                            if parsed_date:
+                                site_data["derniere_visite"] = parsed_date
+                        elif field_name:
+                            custom_fields.append({
+                                "id": str(uuid.uuid4()),
+                                "name": field_name.replace("_", " ").title(),
+                                "value": cleaned_value
+                            })
+                
+                code_ets = site_data.get("code_etablissement", "")
+                enseigne = site_data.get("enseigne", "")
+                
+                if not code_ets and not enseigne:
+                    continue
+                
+                # Skip header rows with just small numbers
+                if code_ets and code_ets.isdigit() and int(code_ets) < 100:
+                    continue
+                
+                if not enseigne and site_data.get("agence"):
+                    enseigne = site_data.get("agence")
+                
+                site_obj = {
+                    "id": str(uuid.uuid4()),
+                    "code_etablissement": code_ets or "N/A",
+                    "enseigne": enseigne or f"Site {code_ets}",
+                    "adresse": site_data.get("adresse", ""),
+                    "ville": site_data.get("ville"),
+                    "code_postal": site_data.get("code_postal"),
+                    "pays": "France",
+                    "etat_baie": "Inconnu",
+                    "code_correspondant": site_data.get("code_correspondant"),
+                    "donnees_telephonie": site_data.get("donnees_telephonie"),
+                    "centre_cout": None,
+                    "custom_fields": custom_fields,
+                    "notes": None,
+                    "photos": [],
+                    "derniere_visite": site_data.get("derniere_visite"),
+                    "created_at": datetime.utcnow(),
+                    "updated_at": datetime.utcnow(),
+                }
+                
+                await db.sites.insert_one(site_obj)
+                imported_count += 1
+                
+            except Exception as row_error:
+                errors.append(f"Row {idx}: {str(row_error)}")
+                logger.error(f"Row {idx}: {str(row_error)}")
+        
+        logger.info(f"Import completed. Imported: {imported_count}")
+        
+        return ImportResult(
+            success=True,
+            message="Import terminé avec succès",
+            imported_count=imported_count,
+            errors=errors[:10]
+        )
+        
+    except Exception as e:
+        logger.error(f"Import error: {str(e)}\n{traceback.format_exc()}")
+        return ImportResult(
+            success=False,
+            message=f"Erreur lors de l'import: {str(e)}",
+            imported_count=0,
+            errors=[str(e)]
+        )
 
 # Status check endpoints (kept from original)
 @api_router.post("/status", response_model=StatusCheck)
@@ -320,7 +523,7 @@ async def export_excel():
     """Export all sites to an Excel file"""
     try:
         # Fetch all sites
-        sites = await db.sites.find().sort("enseigne", 1).to_list(10000)
+        sites = await db.sites.find({}, {"_id": 0}).sort("enseigne", 1).to_list(5000)
         
         if not sites:
             raise HTTPException(status_code=404, detail="No sites to export")
